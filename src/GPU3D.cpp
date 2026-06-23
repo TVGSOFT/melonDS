@@ -2531,7 +2531,9 @@ void VBlank()
         {
             if (FlushRequest)
             {
-                if (NumPolygons)
+                bool polysConsistent = false;
+                if (NumPolygons && NumOpaquePolygons <= NumPolygons
+                                && NumPolygons <= RenderPolygonRAM.size())
                 {
                     // separate translucent polygons from opaque ones
 
@@ -2545,14 +2547,33 @@ void VBlank()
                             RenderPolygonRAM[io++] = poly;
                     }
 
-                    // apply Y-sorting
+                    // Both regions must be filled exactly. Otherwise the sort range
+                    // contains stale/NULL holes (torn NumPolygons/NumOpaquePolygons
+                    // from a save/load racing the frame loop) and YSort would
+                    // dereference a NULL Polygon* -> EXC_BAD_ACCESS at SortKey (off 0xd8).
+                    if (io == NumOpaquePolygons && it == NumPolygons)
+                    {
+                        // apply Y-sorting
 
-                    std::stable_sort(RenderPolygonRAM.begin(),
-                        RenderPolygonRAM.begin() + ((FlushAttributes & 0x1) ? NumOpaquePolygons : NumPolygons),
-                        YSort);
+                        std::stable_sort(RenderPolygonRAM.begin(),
+                            RenderPolygonRAM.begin() + ((FlushAttributes & 0x1) ? NumOpaquePolygons : NumPolygons),
+                            YSort);
+                        polysConsistent = true;
+                    }
                 }
 
-                RenderNumPolygons = NumPolygons;
+                if (NumPolygons && !polysConsistent)
+                {
+                    // Drop this frame's 3D rather than crash on a stale/NULL Polygon*.
+                    // The FlushRequest branch below resets the live counters anyway.
+                    printf("GPU3D: inconsistent polygon counts (NumPolygons=%u NumOpaquePolygons=%u); dropping 3D frame\n",
+                        NumPolygons, NumOpaquePolygons);
+                    RenderNumPolygons = 0;
+                }
+                else
+                {
+                    RenderNumPolygons = NumPolygons;
+                }
                 RenderFrameIdentical = false;
             }
             else
