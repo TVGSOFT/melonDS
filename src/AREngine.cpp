@@ -18,6 +18,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 #include "NDS.h"
 #include "DSi.h"
 #include "AREngine.h"
@@ -105,9 +106,14 @@ void RunCheat(ARCode& arcode)
     // TODO: does anything reset this??
     u32 c5count = 0;
 
+    // Never trust CodeLen beyond the fixed Code[] storage, and stop reading at the end of the
+    // code list (Crashlytics 5bb2fa3e: oversized/odd codes read past Code[] into the heap).
+    const u32 maxCodeLen = sizeof(arcode.Code) / sizeof(arcode.Code[0]);
+    u32* const codeEnd = &arcode.Code[std::min(arcode.CodeLen, maxCodeLen)];
+
     for (;;)
     {
-        if (code >= &arcode.Code[arcode.CodeLen])
+        if (code + 2 > codeEnd)
             break;
 
         u32 a = *code++;
@@ -380,12 +386,14 @@ void RunCheat(ARCode& arcode)
                 u32 bytesleft = b;
                 while (bytesleft >= 8)
                 {
+                    if (code + 2 > codeEnd) return;
                     BusWrite32(dstaddr, *code++); dstaddr += 4;
                     BusWrite32(dstaddr, *code++); dstaddr += 4;
                     bytesleft -= 8;
                 }
                 if (bytesleft > 0)
                 {
+                    if (code + 2 > codeEnd) return;
                     u8* leftover = (u8*)code;
                     code += 2;
                     if (bytesleft >= 4)
